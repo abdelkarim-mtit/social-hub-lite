@@ -1,5 +1,7 @@
 # Social Hub Lite
 
+[![CI](https://github.com/abdelkarim-mtit/social-hub-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/abdelkarim-mtit/social-hub-lite/actions/workflows/ci.yml)
+
 An internal hub for multi-client social media management. A lean tool to
 **publish content** (posts, images, scheduling) and **handle messages** across
 several social networks and several clients — no feeds, no marketing metrics, no
