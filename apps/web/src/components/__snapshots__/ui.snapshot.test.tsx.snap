@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`UI snapshots > Badge markup is stable 1`] = `
+<span
+  class="inline-flex items-center gap-1 rounded-full border border-border bg-bg-subtle px-2 py-0.5 text-xs font-medium text-text-muted"
+>
+  novo
+</span>
+`;
+
+exports[`UI snapshots > StatusPill (PUBLISHED) markup is stable 1`] = `
+<span
+  class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium bg-success/15 text-success border-success/30"
+>
+  Published
+</span>
+`;

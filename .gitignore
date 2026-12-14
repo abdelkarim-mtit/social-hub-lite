@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Env & secrets — NUNCA versionar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+logs/
+
+# Data local / uploads / mídia
+/data/
+/uploads/
+/storage/
+*.sqlite
+*.sqlite3
+
+# Docker volumes locais
+.docker-data/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.shared.json
+
+# Testes / coverage
+coverage/
+.nyc_output/
+
+# Cache de ferramentas
+.turbo/
+.eslintcache
+.cache/
+
+# Test/tooling artifacts
+.stryker-tmp/
+reports/
+test-results/
+playwright-report/

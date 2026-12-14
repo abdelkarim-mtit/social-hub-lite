@@ -1,0 +1,21 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": "test/.*\\.e2e-spec\\.ts$",
+  "transform": {
+    "^.+\\.ts$": ["ts-jest", { "tsconfig": "tsconfig.json" }]
+  },
+  "collectCoverageFrom": ["src/**/*.ts"],
+  "coveragePathIgnorePatterns": [
+    "/node_modules/",
+    "src/main.ts",
+    "src/app-setup.ts",
+    "src/load-env.ts",
+    "src/integrations/platform-adapter.ts",
+    "\\.module\\.ts$"
+  ],
+  "coverageThreshold": {
+    "global": { "lines": 84, "statements": 84, "functions": 77, "branches": 60 }
+  }
+}

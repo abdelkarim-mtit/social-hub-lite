@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": "Mutation testing (test-quality metric). Scoped to small pure modules by default; widen `mutate` for a full (slow) campaign.",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "reporters": ["progress", "clear-text"],
+  "mutate": ["src/lib/utils.ts"],
+  "concurrency": 2,
+  "coverageAnalysis": "perTest"
+}

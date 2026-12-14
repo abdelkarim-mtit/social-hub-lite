@@ -1,0 +1,179 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Toast enter animation (used by ToastProvider). Respects reduced motion. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-toast-in {
+  animation: toast-in 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-toast-in {
+    animation: none;
+  }
+}
+
+/* Rendered Markdown preview (Articles composer). Uses theme tokens. */
+.prose-article h1 {
+  font-size: 1.3rem;
+  font-weight: 600;
+  margin: 0.6rem 0 0.4rem;
+}
+.prose-article h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0.6rem 0 0.3rem;
+}
+.prose-article h3 {
+  font-weight: 600;
+  margin: 0.5rem 0 0.2rem;
+}
+.prose-article p {
+  margin: 0.4rem 0;
+}
+.prose-article ul,
+.prose-article ol {
+  margin: 0.4rem 0;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+.prose-article ol {
+  list-style: decimal;
+}
+.prose-article a {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+}
+.prose-article code {
+  background: hsl(var(--bg-subtle));
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.85em;
+}
+.prose-article pre {
+  background: hsl(var(--bg-subtle));
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  overflow-x: auto;
+}
+.prose-article pre code {
+  background: none;
+  padding: 0;
+}
+.prose-article blockquote {
+  border-inline-start: 3px solid hsl(var(--border));
+  padding-inline-start: 0.75rem;
+  color: hsl(var(--text-muted));
+}
+.prose-article img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+/* Design tokens — semantic, never literal colors in components. See docs/07. */
+:root {
+  --bg: 240 10% 99%;
+  --bg-subtle: 240 6% 97%;
+  --surface: 0 0% 100%;
+  --surface-hover: 240 6% 96%;
+  --border: 240 6% 90%;
+  --border-strong: 240 5% 82%;
+  --text: 240 10% 12%;
+  --text-muted: 240 4% 46%;
+  --text-subtle: 240 4% 62%;
+  --primary: 221 83% 53%;
+  --primary-hover: 221 83% 47%;
+  --primary-foreground: 0 0% 100%;
+  --success: 142 71% 42%;
+  --warning: 38 92% 48%;
+  --danger: 0 72% 51%;
+  --info: 221 83% 53%;
+  --ring: 221 83% 53%;
+  --radius: 8px;
+
+  /* Platform accent colors (used only on small badges). */
+  --platform-bluesky: 211 100% 50%;
+  --platform-instagram: 330 70% 52%;
+  --platform-facebook: 221 44% 41%;
+}
+
+/* Dark theme: system preference, unless explicitly set to light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: 240 10% 8%;
+    --bg-subtle: 240 8% 11%;
+    --surface: 240 8% 13%;
+    --surface-hover: 240 6% 17%;
+    --border: 240 5% 22%;
+    --border-strong: 240 5% 30%;
+    --text: 0 0% 98%;
+    --text-muted: 240 5% 65%;
+    --text-subtle: 240 5% 48%;
+    --primary: 221 83% 62%;
+    --primary-hover: 221 83% 68%;
+    --primary-foreground: 240 10% 10%;
+    --success: 142 60% 50%;
+    --warning: 38 92% 55%;
+    --danger: 0 72% 58%;
+    --info: 221 83% 62%;
+    --ring: 221 83% 62%;
+  }
+}
+
+/* Explicit dark override (toggle). */
+:root[data-theme="dark"] {
+  --bg: 240 10% 8%;
+  --bg-subtle: 240 8% 11%;
+  --surface: 240 8% 13%;
+  --surface-hover: 240 6% 17%;
+  --border: 240 5% 22%;
+  --border-strong: 240 5% 30%;
+  --text: 0 0% 98%;
+  --text-muted: 240 5% 65%;
+  --text-subtle: 240 5% 48%;
+  --primary: 221 83% 62%;
+  --primary-hover: 221 83% 68%;
+  --primary-foreground: 240 10% 10%;
+  --success: 142 60% 50%;
+  --warning: 38 92% 55%;
+  --danger: 0 72% 58%;
+  --info: 221 83% 62%;
+  --ring: 221 83% 62%;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: hsl(var(--bg));
+  color: hsl(var(--text));
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

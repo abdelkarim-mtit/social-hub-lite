@@ -1,0 +1,78 @@
+# Full production-ish stack for self-hosting on a local server.
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Web → http://localhost:8080   (nginx serves the SPA and proxies /api + /socket.io)
+#
+# Reads secrets from .env (AUTH_JWT_SECRET, APP_ENCRYPTION_KEY, POSTGRES_*, …).
+# Service-to-service URLs below override the localhost ones from .env.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shl-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-shl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shl_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-social_hub_lite}
+    volumes:
+      - shl-prod-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shl} -d ${POSTGRES_DB:-social_hub_lite}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: shl-redis-prod
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - shl-prod-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: shl-api-prod
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      API_PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shl}:${POSTGRES_PASSWORD:-shl_dev_password}@postgres:5432/${POSTGRES_DB:-social_hub_lite}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /app/data/uploads
+      CORS_ORIGINS: http://localhost:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - shl-prod-media:/app/data/uploads
+    ports:
+      - "3001:3001"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: shl-web-prod
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  shl-prod-postgres:
+  shl-prod-redis:
+  shl-prod-media:

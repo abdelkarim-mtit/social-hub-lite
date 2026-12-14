@@ -1,0 +1,571 @@
+// Social Hub Lite — Prisma schema.
+// Fonte da verdade do modelo de dados. Regras em ../../../docs/02-data-model.md.
+//
+// Conventions:
+// - PK = UUID. Columns in snake_case via @map. Models in PascalCase.
+// - Every business entity carries workspace_id; client entities also
+//   carry client_account_id. Queries ALWAYS filter by that scope.
+// - Platform credentials are encrypted in SocialConnection.encryptedCredentials.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  EDITOR
+  SUPPORT
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  DISCONNECTED
+  NEEDS_REAUTH
+  ERROR
+}
+
+enum PostType {
+  TEXT
+  IMAGE
+  VIDEO
+  CAROUSEL
+  STORY
+  REEL
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  PARTIALLY_PUBLISHED
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+enum PostTargetStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  PUBLISHED
+  FAILED
+  REQUIRES_MANUAL_ACTION
+  CANCELLED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  RECEIVED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Identidade & tenancy
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  workspaceMemberships WorkspaceMember[]
+  clientMemberships    ClientMember[]
+  invitationsSent      WorkspaceInvitation[] @relation("InvitedBy")
+  authoredPosts        Post[]                @relation("PostAuthor")
+  authoredArticles     Article[]             @relation("ArticleAuthor")
+  notifications        Notification[]
+  auditLogs            AuditLog[]            @relation("AuditActor")
+  sessions             Session[]
+  passwordResetTokens  PasswordResetToken[]
+
+  @@map("users")
+}
+
+// Refresh-token session (revocable). We store only the HASH of the refresh token.
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash") // sha256 do token opaco
+  userAgent        String?   @map("user_agent")
+  ipAddress        String?   @map("ip_address")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// Single-use password reset token. We store only the HASH.
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model Workspace {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  timezone  String   @default("UTC")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  members        WorkspaceMember[]
+  invitations    WorkspaceInvitation[]
+  clientAccounts ClientAccount[]
+  connections    SocialConnection[]
+  posts          Post[]
+  articles       Article[]
+  mediaAssets    MediaAsset[]
+  conversations  Conversation[]
+  messages       Message[]
+  quickReplies   QuickReply[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole @default(EDITOR)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+model WorkspaceInvitation {
+  id          String           @id @default(uuid()) @db.Uuid
+  workspaceId String           @map("workspace_id") @db.Uuid
+  email       String
+  role        WorkspaceRole    @default(EDITOR)
+  status      InvitationStatus @default(PENDING)
+  token       String           @unique
+  invitedById String?          @map("invited_by_id") @db.Uuid
+  expiresAt   DateTime         @map("expires_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User?     @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([email])
+  @@map("workspace_invitations")
+}
+
+model ClientAccount {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  name        String
+  description String?
+  avatarKey   String?   @map("avatar_key") // chave no storage
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at") // soft-delete
+
+  workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members       ClientMember[]
+  connections   SocialConnection[]
+  posts         Post[]
+  articles      Article[]
+  mediaAssets   MediaAsset[]
+  conversations Conversation[]
+  quickReplies  QuickReply[]
+
+  @@index([workspaceId])
+  @@map("client_accounts")
+}
+
+model ClientMember {
+  id              String   @id @default(uuid()) @db.Uuid
+  workspaceId     String   @map("workspace_id") @db.Uuid
+  clientAccountId String   @map("client_account_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  clientAccount ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clientAccountId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("client_members")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Platforms & connections
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Platform catalog (seed). `capabilities` holds the PlatformCapability shape
+// (see docs/05-integrations.md) as JSON — flexible and versionable without a migration.
+model SocialPlatform {
+  id           String   @id @default(uuid()) @db.Uuid
+  key          String   @unique // 'bluesky' | 'meta_instagram' | ...
+  name         String
+  capabilities Json
+  isEnabled    Boolean  @default(true) @map("is_enabled")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  connections SocialConnection[]
+
+  @@map("social_platforms")
+}
+
+model SocialConnection {
+  id                   String           @id @default(uuid()) @db.Uuid
+  workspaceId          String           @map("workspace_id") @db.Uuid
+  clientAccountId      String           @map("client_account_id") @db.Uuid
+  platformId           String           @map("platform_id") @db.Uuid
+  externalId           String           @map("external_id") // id/handle do perfil na plataforma
+  displayName          String?          @map("display_name")
+  handle               String?
+  avatarUrl            String?          @map("avatar_url")
+  status               ConnectionStatus @default(CONNECTED)
+  // Credenciais cifradas (AES-256-GCM). NUNCA retornar ao frontend.
+  encryptedCredentials String?          @map("encrypted_credentials")
+  lastVerifiedAt       DateTime?        @map("last_verified_at")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+  deletedAt            DateTime?        @map("deleted_at")
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount  ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  platform       SocialPlatform  @relation(fields: [platformId], references: [id])
+  postTargets    PostTarget[]
+  articleTargets ArticleTarget[]
+  conversations  Conversation[]
+  messages       Message[]
+
+  // The same profile cannot be connected twice for the same client.
+  @@unique([clientAccountId, platformId, externalId])
+  @@index([workspaceId])
+  @@index([clientAccountId])
+  @@map("social_connections")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Posts
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Post {
+  id              String     @id @default(uuid()) @db.Uuid
+  workspaceId     String     @map("workspace_id") @db.Uuid
+  clientAccountId String     @map("client_account_id") @db.Uuid
+  authorId        String?    @map("author_id") @db.Uuid
+  type            PostType   @default(TEXT)
+  status          PostStatus @default(DRAFT)
+  body            String? // base caption
+  hashtags        String?
+  scheduledAt     DateTime?  @map("scheduled_at") // UTC
+  publishedAt     DateTime?  @map("published_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  deletedAt       DateTime?  @map("deleted_at")
+
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  author        User?         @relation("PostAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  targets       PostTarget[]
+  media         PostMedia[]
+
+  @@index([workspaceId])
+  @@index([clientAccountId])
+  @@index([status])
+  @@map("posts")
+}
+
+// Individual destination of a post. Each target is processed by its own BullMQ
+// job with independent status (see docs/06-publishing.md).
+model PostTarget {
+  id           String           @id @default(uuid()) @db.Uuid
+  postId       String           @map("post_id") @db.Uuid
+  connectionId String           @map("connection_id") @db.Uuid
+  status       PostTargetStatus @default(DRAFT)
+  // Legenda personalizada por plataforma (null = usa a base do Post).
+  caption      String?
+  scheduledAt  DateTime?        @map("scheduled_at") // UTC
+  externalId   String?          @map("external_id") // id/URI do post na plataforma
+  error        String?
+  publishedAt  DateTime?        @map("published_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  post       Post             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  connection SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("post_targets")
+}
+
+model MediaAsset {
+  id              String    @id @default(uuid()) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  clientAccountId String    @map("client_account_id") @db.Uuid
+  type            MediaType
+  storageKey      String    @map("storage_key") // chave no storage S3
+  thumbnailKey    String?   @map("thumbnail_key")
+  fileName        String    @map("file_name")
+  mimeType        String    @map("mime_type")
+  sizeBytes       Int       @map("size_bytes")
+  width           Int?
+  height          Int?
+  durationSeconds Int?      @map("duration_seconds")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  posts         PostMedia[]
+  articleCovers Article[]     @relation("ArticleCover")
+
+  @@index([workspaceId])
+  @@index([clientAccountId])
+  @@map("media_assets")
+}
+
+// Join Post <-> MediaAsset com ordem (carrossel).
+model PostMedia {
+  id      String @id @default(uuid()) @db.Uuid
+  postId  String @map("post_id") @db.Uuid
+  mediaId String @map("media_id") @db.Uuid
+  order   Int    @default(0)
+
+  post  Post       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, mediaId])
+  @@index([postId])
+  @@map("post_media")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Articles (long-form content for developer platforms: dev.to, Hashnode, …)
+// Separate from Post: title + markdown body + tags + canonical URL, not the
+// short social post shape. See docs/06-publishing.md.
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Article {
+  id              String     @id @default(uuid()) @db.Uuid
+  workspaceId     String     @map("workspace_id") @db.Uuid
+  clientAccountId String     @map("client_account_id") @db.Uuid
+  authorId        String?    @map("author_id") @db.Uuid
+  status          PostStatus @default(DRAFT)
+  title           String
+  bodyMarkdown    String     @map("body_markdown")
+  tags            String[]   @default([])
+  canonicalUrl    String?    @map("canonical_url")
+  coverMediaId    String?    @map("cover_media_id") @db.Uuid
+  scheduledAt     DateTime?  @map("scheduled_at") // UTC
+  publishedAt     DateTime?  @map("published_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  deletedAt       DateTime?  @map("deleted_at")
+
+  workspace     Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount   @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  author        User?           @relation("ArticleAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  cover         MediaAsset?     @relation("ArticleCover", fields: [coverMediaId], references: [id], onDelete: SetNull)
+  targets       ArticleTarget[]
+
+  @@index([workspaceId])
+  @@index([clientAccountId])
+  @@index([status])
+  @@map("articles")
+}
+
+// Individual destination of an article (one dev platform). Processed by its own
+// BullMQ job with independent status, mirroring PostTarget.
+model ArticleTarget {
+  id           String           @id @default(uuid()) @db.Uuid
+  articleId    String           @map("article_id") @db.Uuid
+  connectionId String           @map("connection_id") @db.Uuid
+  status       PostTargetStatus @default(DRAFT)
+  scheduledAt  DateTime?        @map("scheduled_at") // UTC
+  externalId   String?          @map("external_id") // id on the platform
+  externalUrl  String?          @map("external_url") // published article URL
+  error        String?
+  publishedAt  DateTime?        @map("published_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  article    Article          @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  connection SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([articleId])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("article_targets")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mensagens
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Conversation {
+  id               String             @id @default(uuid()) @db.Uuid
+  workspaceId      String             @map("workspace_id") @db.Uuid
+  clientAccountId  String             @map("client_account_id") @db.Uuid
+  connectionId     String             @map("connection_id") @db.Uuid
+  externalId       String             @map("external_id") // id da conversa na plataforma
+  contactName      String?            @map("contact_name")
+  contactHandle    String?            @map("contact_handle")
+  contactAvatarUrl String?            @map("contact_avatar_url")
+  status           ConversationStatus @default(OPEN)
+  unreadCount      Int                @default(0) @map("unread_count")
+  lastMessageAt    DateTime?          @map("last_message_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount    @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+  connection    SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  messages      Message[]
+
+  @@unique([connectionId, externalId])
+  @@index([workspaceId])
+  @@index([clientAccountId])
+  @@index([status])
+  @@map("conversations")
+}
+
+model Message {
+  id                String           @id @default(uuid()) @db.Uuid
+  workspaceId       String           @map("workspace_id") @db.Uuid
+  conversationId    String           @map("conversation_id") @db.Uuid
+  connectionId      String           @map("connection_id") @db.Uuid
+  externalMessageId String           @map("external_message_id") // dedupe de webhook
+  direction         MessageDirection
+  status            MessageStatus    @default(RECEIVED)
+  body              String?
+  sentAt            DateTime         @map("sent_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+
+  workspace    Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversation Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  connection   SocialConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  // Ingestion idempotency: webhooks redeliver, must not duplicate.
+  @@unique([connectionId, externalMessageId])
+  @@index([conversationId])
+  @@map("messages")
+}
+
+model QuickReply {
+  id              String   @id @default(uuid()) @db.Uuid
+  workspaceId     String   @map("workspace_id") @db.Uuid
+  clientAccountId String?  @map("client_account_id") @db.Uuid // null = vale p/ todo o workspace
+  title           String
+  body            String
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientAccount ClientAccount? @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@map("quick_replies")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Notifications & audit
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  type        String
+  payload     Json?
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String // ex.: 'client.create', 'connection.disconnect'
+  targetType  String?  @map("target_type")
+  targetId    String?  @map("target_id")
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([action])
+  @@map("audit_logs")
+}
