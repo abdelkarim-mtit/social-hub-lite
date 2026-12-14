@@ -22,6 +22,16 @@
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down"
   },
+  "pnpm": {
+    "comments": {
+      "overrides": "Security patches for transitive deps (same major, no API change). See Dependabot."
+    },
+    "overrides": {
+      "ws": ">=8.23.0",
+      "qs": ">=6.16.1",
+      "effect": ">=3.22.1 <4.0.0"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
     "eslint": "^9.15.0",
