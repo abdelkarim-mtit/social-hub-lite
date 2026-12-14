@@ -40,8 +40,9 @@ describe("Connections verify (e2e, fake adapter)", () => {
   let workspaceId = "";
   let clientId = "";
   let platformId = "";
+  let userId = "";
   const ctx = () => ({
-    userId: "00000000-0000-0000-0000-000000000000",
+    userId,
     email: "c@teste.dev",
     workspaceId,
     role: "OWNER" as const,
@@ -72,11 +73,25 @@ describe("Connections verify (e2e, fake adapter)", () => {
       data: { workspaceId, name: `Conn Client ${stamp}` },
     });
     clientId = client.id;
+
+    // An OWNER member must exist so reauth notifications have a recipient.
+    // The test creates it instead of relying on pre-existing (dev/seed) data.
+    const user = await prisma.user.create({
+      data: {
+        email: `conn_${stamp}@teste.dev`,
+        name: "Conn Admin",
+        passwordHash: "x",
+        workspaceMemberships: { create: { workspaceId, role: "OWNER" } },
+      },
+    });
+    userId = user.id;
   });
 
   afterAll(async () => {
-    await prisma.notification.deleteMany({ where: { type: "connection.reauth" } });
+    await prisma.notification.deleteMany({ where: { userId } });
+    await prisma.workspaceMember.deleteMany({ where: { userId } });
     await prisma.clientAccount.deleteMany({ where: { id: clientId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
     await app.close();
     await prisma.$disconnect();
   });
