@@ -51,7 +51,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   }),
 }));
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiRequestError } from "@/lib/api";
 import { ConnectionsPage } from "./ConnectionsPage";
 
 function renderPage() {
@@ -113,6 +113,57 @@ describe("ConnectionsPage", () => {
         }),
       ),
     );
+  });
+
+  it("asks which destination to use and sends the chosen one", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "me" } });
+    fireEvent.change(screen.getByLabelText("App password"), { target: { value: "tok" } });
+
+    vi.mocked(apiFetch).mockRejectedValueOnce(
+      new ApiRequestError("DESTINATION_REQUIRED", "Choose where to publish", 409, {
+        destinations: [
+          { id: "p1", name: "Client A" },
+          { id: "p2", name: "Client B" },
+        ],
+      }),
+    );
+    const submit = () => screen.getAllByRole("button", { name: "Connect" }).at(-1)!;
+    fireEvent.click(submit());
+
+    // Nothing is preselected: connecting stays blocked until the user chooses.
+    const select = await screen.findByLabelText("Where to publish");
+    expect(select).toHaveValue("");
+    await waitFor(() => expect(submit()).toBeDisabled());
+
+    fireEvent.change(select, { target: { value: "p2" } });
+    fireEvent.click(submit());
+    await waitFor(() =>
+      expect(apiFetch).toHaveBeenCalledWith(
+        "/clients/a/connections",
+        expect.objectContaining({
+          body: expect.objectContaining({ appPassword: "tok", destinationId: "p2" }),
+        }),
+      ),
+    );
+  });
+
+  it("drops the offered destinations when the credential changes", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    fireEvent.change(screen.getByLabelText("Handle"), { target: { value: "me" } });
+    fireEvent.change(screen.getByLabelText("App password"), { target: { value: "tok" } });
+    vi.mocked(apiFetch).mockRejectedValueOnce(
+      new ApiRequestError("DESTINATION_REQUIRED", "Choose where to publish", 409, {
+        destinations: [{ id: "p1", name: "A" }, { id: "p2", name: "B" }],
+      }),
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" }).at(-1)!);
+    await screen.findByLabelText("Where to publish");
+
+    fireEvent.change(screen.getByLabelText("App password"), { target: { value: "other" } });
+    expect(screen.queryByLabelText("Where to publish")).not.toBeInTheDocument();
   });
 
   it("starts the OAuth flow for an OAuth platform", async () => {

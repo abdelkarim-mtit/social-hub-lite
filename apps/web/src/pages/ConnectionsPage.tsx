@@ -140,7 +140,8 @@ const CONNECT_UI: Record<
       <>
         Paste an <strong>access token</strong> with{" "}
         <strong>pages_manage_posts</strong> — a User token (we list your Pages) or
-        a single <strong>Page</strong> token. We publish to the first managed Page.
+        a single <strong>Page</strong> token. If it manages several Pages, you choose
+        which one to connect.
       </>
     ),
   },
@@ -185,6 +186,19 @@ const CONNECT_UI: Record<
   },
 };
 
+interface Destination {
+  id: string;
+  name: string;
+}
+
+// The API answers DESTINATION_REQUIRED when the credential reaches several places.
+function destinationsFrom(err: unknown): Destination[] | null {
+  if (!(err instanceof ApiRequestError) || err.code !== "DESTINATION_REQUIRED") {
+    return null;
+  }
+  return (err.details as { destinations?: Destination[] } | undefined)?.destinations ?? null;
+}
+
 export function ConnectionsPage() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -193,6 +207,9 @@ export function ConnectionsPage() {
   const queryClient = useQueryClient();
   const [connecting, setConnecting] = useState<Platform | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Offered by the API when the credential reaches several Pages/boards.
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [destinationId, setDestinationId] = useState("");
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
   const [reconnectingFor, setReconnectingFor] = useState<Connection | null>(null);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -230,6 +247,12 @@ export function ConnectionsPage() {
     defaultValues: { platformKey: "bluesky" },
   });
 
+  // The offered destinations belong to one credential; drop them when it changes.
+  const clearDestinations = () => {
+    setDestinations([]);
+    setDestinationId("");
+  };
+
   const connectMutation = useMutation({
     mutationFn: (input: ConnectConnectionInput) =>
       apiFetch<Connection>(`/clients/${selectedClientId}/connections`, {
@@ -242,12 +265,20 @@ export function ConnectionsPage() {
       reset({ platformKey: "bluesky", handle: "", appPassword: "" });
       setConnecting(null);
       setReconnectingFor(null);
+      clearDestinations();
       toast.success(t("toast.connected"));
     },
-    onError: (err) =>
+    onError: (err) => {
+      const offered = destinationsFrom(err);
+      if (offered) {
+        setDestinations(offered);
+        setDestinationId("");
+        return;
+      }
       setFormError(
         err instanceof ApiRequestError ? err.message : t("connections.connectError"),
-      ),
+      );
+    },
   });
 
   const verifyMutation = useMutation({
@@ -279,6 +310,7 @@ export function ConnectionsPage() {
   const openConnect = (p: Platform) => {
     setFormError(null);
     setReconnectingFor(null);
+    clearDestinations();
     reset({ platformKey: p.key, handle: "", appPassword: "" });
     setConnecting(p);
   };
@@ -294,6 +326,7 @@ export function ConnectionsPage() {
     }
     setFormError(null);
     setReconnectingFor(c);
+    clearDestinations();
     // Only Bluesky/Telegram store a handle that matches the form's first field;
     // Mastodon/Pixelfed's field is the instance (not stored), so leave it blank.
     const prefillHandle =
@@ -508,7 +541,10 @@ export function ConnectionsPage() {
           <form
             onSubmit={handleSubmit((v) => {
               setFormError(null);
-              connectMutation.mutate(v);
+              connectMutation.mutate({
+                ...v,
+                destinationId: destinationId || undefined,
+              });
             })}
             className="space-y-4"
             noValidate
@@ -521,7 +557,7 @@ export function ConnectionsPage() {
               <Input
                 id="handle"
                 placeholder={CONNECT_UI[connecting.key]?.handlePlaceholder}
-                {...register("handle")}
+                {...register("handle", { onChange: clearDestinations })}
               />
               {errors.handle && (
                 <p className="mt-1 text-xs text-danger">{t(errors.handle.message ?? "")}</p>
@@ -535,15 +571,42 @@ export function ConnectionsPage() {
                 id="appPassword"
                 type="password"
                 placeholder={CONNECT_UI[connecting.key]?.secretPlaceholder}
-                {...register("appPassword")}
+                {...register("appPassword", { onChange: clearDestinations })}
               />
               {errors.appPassword && (
                 <p className="mt-1 text-xs text-danger">{t(errors.appPassword.message ?? "")}</p>
               )}
             </div>
+            {destinations.length > 0 && (
+              <div>
+                <Label htmlFor="destinationId">{t("connections.destinationLabel")}</Label>
+                <select
+                  id="destinationId"
+                  value={destinationId}
+                  onChange={(e) => setDestinationId(e.target.value)}
+                  aria-describedby="destinationHint"
+                  className="h-9 w-full rounded-md border border-border bg-surface px-3 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">{t("connections.destinationPlaceholder")}</option>
+                  {destinations.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.id})
+                    </option>
+                  ))}
+                </select>
+                <p id="destinationHint" role="status" className="mt-1 text-xs text-text-muted">
+                  {t("connections.destinationHint", { client: selectedClient.name })}
+                </p>
+              </div>
+            )}
             {formError && <p className="text-sm text-danger">{formError}</p>}
             <div className="flex gap-2">
-              <Button type="submit" size="sm" loading={isSubmitting}>
+              <Button
+                type="submit"
+                size="sm"
+                loading={isSubmitting || connectMutation.isPending}
+                disabled={destinations.length > 0 && !destinationId}
+              >
                 {t("connections.connect")}
               </Button>
               <Button
@@ -554,6 +617,7 @@ export function ConnectionsPage() {
                   setConnecting(null);
                   setReconnectingFor(null);
                   setFormError(null);
+                  clearDestinations();
                 }}
               >
                 {t("common.cancel")}
