@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -7,6 +8,7 @@ import { ConnectionStatus, type Prisma } from "@shl/database";
 import { DEFAULT_MAX_TEXT_LENGTH, type ConnectConnectionInput } from "@shl/validation";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdapterRegistry } from "../integrations/adapter.registry";
+import { DestinationRequiredError } from "../integrations/platform-adapter";
 import { CryptoService } from "../integrations/crypto.service";
 import { OAuthStateService } from "./oauth-state.service";
 import type { AuthContext } from "../auth/auth.types";
@@ -194,8 +196,16 @@ export class ConnectionsService {
       result = await adapter.connect({
         handle: input.handle,
         appPassword: input.appPassword,
+        destinationId: input.destinationId,
       });
     } catch (err) {
+      if (err instanceof DestinationRequiredError) {
+        throw new ConflictException({
+          code: "DESTINATION_REQUIRED",
+          message: err.message,
+          details: { destinations: err.destinations },
+        });
+      }
       // Honest failure — never store a fake/invalid connection.
       throw new BadRequestException({
         code: "CONNECTION_FAILED",

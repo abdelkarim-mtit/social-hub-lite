@@ -4,6 +4,45 @@
 export interface ConnectInput {
   handle: string;
   appPassword: string;
+  // Which destination to publish to, when the credential reaches several.
+  destinationId?: string;
+}
+
+// A place inside the account that receives the posts (e.g. a Facebook Page).
+export interface ConnectionDestination {
+  id: string;
+  name: string;
+}
+
+// Thrown by connect() when the credential reaches several destinations and none
+// was chosen. Guessing could publish one client's content on another's profile.
+export class DestinationRequiredError extends Error {
+  constructor(readonly destinations: ConnectionDestination[]) {
+    super("Choose where to publish");
+  }
+}
+
+// Resolve the chosen destination. A single one needs no choice; several do.
+export function selectDestination<T extends ConnectionDestination>(
+  available: T[],
+  destinationId?: string,
+): T {
+  if (destinationId) {
+    const chosen = available.find((d) => d.id === destinationId);
+    if (!chosen) {
+      throw new Error("The chosen destination is not available for this credential");
+    }
+    return chosen;
+  }
+  const [only, ...others] = available;
+  if (!only) throw new Error("No destination available for this credential");
+  if (others.length > 0) {
+    // Copy id/name only: the source objects may carry secrets (Page tokens).
+    throw new DestinationRequiredError(
+      available.map(({ id, name }) => ({ id, name })),
+    );
+  }
+  return only;
 }
 
 export interface ConnectionResult {

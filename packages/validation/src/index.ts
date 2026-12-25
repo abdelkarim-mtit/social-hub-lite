@@ -101,6 +101,8 @@ export const connectConnectionSchema = z.object({
   platformKey: z.string().min(1),
   handle: z.string().trim().min(1, "validation.handleRequired"),
   appPassword: z.string().min(1, "validation.appPasswordRequired"),
+  // Sent once the user picks one of the destinations offered by the API.
+  destinationId: z.string().min(1).optional(),
 });
 export type ConnectConnectionInput = z.infer<typeof connectConnectionSchema>;
 

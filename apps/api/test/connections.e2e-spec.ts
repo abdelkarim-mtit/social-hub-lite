@@ -4,6 +4,10 @@ import { Test } from "@nestjs/testing";
 import { prisma, ConnectionStatus } from "@shl/database";
 import { AppModule } from "../src/app.module";
 import { BlueskyAdapter } from "../src/integrations/adapters/bluesky.adapter";
+import {
+  DestinationRequiredError,
+  type ConnectInput,
+} from "../src/integrations/platform-adapter";
 import { CryptoService } from "../src/integrations/crypto.service";
 import { ConnectionsService } from "../src/connections/connections.service";
 import { ConnectionHealthService } from "../src/connections/connection-health.service";
@@ -11,7 +15,16 @@ import { ConnectionHealthService } from "../src/connections/connection-health.se
 // Fake adapter whose verify() depends on the (decrypted) credentials.
 const fakeBluesky = {
   key: "bluesky",
-  async connect() {
+  async connect(input: ConnectInput) {
+    if (input.handle === "many" && !input.destinationId) {
+      throw new DestinationRequiredError([
+        { id: "d1", name: "One" },
+        { id: "d2", name: "Two" },
+      ]);
+    }
+    if (input.destinationId) {
+      return { externalId: input.destinationId, credentials: JSON.stringify({ good: true }) };
+    }
     return { externalId: "did:fake", credentials: JSON.stringify({ good: true }) };
   },
   async verify(ref: { credentials: string }) {
@@ -120,6 +133,28 @@ describe("Connections verify (e2e, fake adapter)", () => {
 
     const list = await connections.listForClient(ctx(), clientId);
     expect(list.some((c: { id: string }) => c.id === dto.id)).toBe(true);
+  });
+
+  it("offers the destinations and stores only the chosen one", async () => {
+    const input = { platformKey: "bluesky", handle: "many", appPassword: "pw" };
+    const before = await connections.listForClient(ctx(), clientId);
+    await expect(connections.connect(ctx(), clientId, input)).rejects.toMatchObject({
+      status: 409,
+      response: {
+        code: "DESTINATION_REQUIRED",
+        details: {
+          destinations: [
+            { id: "d1", name: "One" },
+            { id: "d2", name: "Two" },
+          ],
+        },
+      },
+    });
+    // Nothing is stored until the user chooses.
+    expect(await connections.listForClient(ctx(), clientId)).toHaveLength(before.length);
+
+    const dto = await connections.connect(ctx(), clientId, { ...input, destinationId: "d2" });
+    expect(dto.externalId).toBe("d2");
   });
 
   it("rejects connecting a disabled platform", async () => {
