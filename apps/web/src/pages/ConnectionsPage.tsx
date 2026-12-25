@@ -126,8 +126,8 @@ const CONNECT_UI: Record<
       <>
         Generate an <strong>access token</strong> in the Pinterest developer
         portal (<strong>boards:read</strong> and <strong>pins:write</strong>{" "}
-        scopes) and paste it here. The Pin is created on your first board. Requires
-        an image.
+        scopes) and paste it here. If you have several boards, you choose which one
+        receives the Pins. Requires an image.
       </>
     ),
   },
