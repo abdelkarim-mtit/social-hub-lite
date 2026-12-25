@@ -10,9 +10,9 @@ state: [`PLAN.md`](./PLAN.md).
   the POST to `/{group-id}/feed` removed, ~2020–2024). **Not possible via API.** The only
   alternative: *assisted publishing* (prepare the content and the user posts it by hand).
   Re-evaluate if Meta reopens the API.
-- [ ] **Facebook — Page selection.** Today we publish to the user's first Page.
-  Allow choosing which Page (when the account has several) and save one connection per
-  Page, with each one's Page access token.
+- [x] **Facebook — Page selection.** DONE: when the token manages several Pages, the
+  connect form asks which one to use; the connection stores only that Page's token.
+  Older connections holding several Pages refuse to publish until reconnected.
 - [x] **Instagram (Business) — publishing.** DONE, **token-paste (no .env)**: the user
   pastes an access token (with `instagram_content_publish`) into the panel; the adapter resolves the
   IG Business account from the token (or from the provided ID) and publishes via the container flow
@@ -24,10 +24,20 @@ state: [`PLAN.md`](./PLAN.md).
   Missing at deploy: set `PUBLIC_MEDIA_BASE_URL` (e.g. https://dominio/api) reachable from the internet.
 - [x] **Pinterest — publishing (create Pin).** DONE, **token-paste (no .env)**: the user
   pastes an access token (scopes boards:read + pins:write) into the panel; publish creates a Pin on the
-  first board with the image **in base64** (v5 accepts inline — NO public URL needed).
-  Requires an image. isEnabled=true in the seed. Future improvement: choose the board (today it uses the 1st).
-- [ ] **Multiple images on Facebook** (carousel/attached_media) — today only 1 photo.
-- [ ] **OAuth token renewal** (Meta long-lived tokens; LinkedIn/Pinterest refresh).
+  board chosen when connecting, with the image **in base64** (v5 accepts inline — NO public URL needed).
+  Requires an image. isEnabled=true in the seed. Reconnect to switch boards.
+- [x] **Multiple images on Facebook.** DONE: photos are uploaded unpublished and attached
+  to one post (`attached_media`); if any upload fails, no post is created.
+- [~] **Token renewal.** Facebook: exchanged for a long-lived token on connect when
+  `META_APP_ID`/`META_APP_SECRET` are set. Instagram Login: renewed weekly by the health check.
+  **Missing:** LinkedIn (refresh tokens only for approved Marketing Developer Platform
+  partners) and Pinterest (needs the OAuth code flow + app credentials). Those, and Instagram
+  accounts linked to a Page (~60 days), are flagged for reconnection when the token expires.
+- [ ] **Instagram — account selection.** A token that reaches several Business accounts uses the
+  first one, even when an account ID is typed. Same risk the Facebook Page selection fixed.
+- [ ] **Hashnode — publication selection.** Uses the first publication of the account.
+- [ ] **Media dropped silently.** The post is reported as published although LinkedIn sends no
+  media, Instagram and Pinterest send only the first image, and Facebook skips videos.
 
 ## Product / infra
 
