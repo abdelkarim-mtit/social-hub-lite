@@ -85,4 +85,56 @@ describe("Instagram adapter", () => {
     expect(out.status).toBe("PUBLISHED");
     expect(out.externalId).toBe("igpost1");
   });
+
+  describe("token renewal", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const creds = { igUserId: "ig1", accessToken: "old", api: "instagram" };
+    const healthy = () => new Response(JSON.stringify({ id: "ig1" }));
+
+    it("renews an Instagram Login token once it is a week old", async () => {
+      const spy = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(healthy())
+        .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "new" })));
+      const out = await instagram.reverify(ref({ ...creds, refreshedAt: Date.now() - 8 * DAY }));
+      expect(out.ok).toBe(true);
+      expect(String(spy.mock.calls[1]?.[0])).toContain("grant_type=ig_refresh_token");
+      const saved = JSON.parse(out.credentials!);
+      expect(saved).toMatchObject({ igUserId: "ig1", accessToken: "new", api: "instagram" });
+      expect(Date.now() - saved.refreshedAt).toBeLessThan(DAY);
+    });
+
+    it.each([
+      ["a recently renewed token", { ...creds, refreshedAt: Date.now() }],
+      ["a Page-linked account", { ...creds, api: "facebook" }],
+    ])("does not renew %s", async (_name, stored) => {
+      const spy = jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(healthy());
+      await expect(instagram.reverify(ref(stored))).resolves.toEqual({
+        ok: true,
+        credentials: null,
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays healthy when the renewal fails but the token still works", async () => {
+      jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(healthy())
+        .mockResolvedValueOnce(new Response("{}", { status: 400 }));
+      await expect(instagram.reverify(ref(creds))).resolves.toEqual({
+        ok: true,
+        credentials: null,
+      });
+    });
+
+    it("reports an expired token", async () => {
+      jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }));
+      await expect(instagram.reverify(ref(creds))).resolves.toEqual({
+        ok: false,
+        credentials: null,
+      });
+    });
+  });
 });

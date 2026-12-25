@@ -145,4 +145,38 @@ describe("MetaAdapter (token-paste)", () => {
     const res = await adapter.publish(ref, { text: "x" });
     expect(res.status).toBe("FAILED");
   });
+
+  describe("long-lived token exchange", () => {
+    const snapshot = { ...process.env };
+    beforeEach(() => {
+      process.env.META_APP_ID = "app";
+      process.env.META_APP_SECRET = "secret";
+    });
+    afterEach(() => {
+      process.env = { ...snapshot };
+    });
+    const pages = () =>
+      new Response(JSON.stringify({ data: [{ id: "p1", name: "P", access_token: "pt" }] }));
+
+    it("lists the Pages with the long-lived token", async () => {
+      const spy = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "longtok" })))
+        .mockResolvedValueOnce(pages());
+      await adapter.connect({ handle: "", appPassword: "shorttok" });
+      const exchange = new URL(String(spy.mock.calls[0]?.[0]));
+      expect(exchange.pathname).toContain("/oauth/access_token");
+      expect(exchange.searchParams.get("fb_exchange_token")).toBe("shorttok");
+      expect(String(spy.mock.calls[1]?.[0])).toContain("access_token=longtok");
+    });
+
+    it("falls back to the pasted token when Meta refuses the exchange", async () => {
+      const spy = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(JSON.stringify({ error: {} }), { status: 400 }))
+        .mockResolvedValueOnce(pages());
+      await adapter.connect({ handle: "", appPassword: "shorttok" });
+      expect(String(spy.mock.calls[1]?.[0])).toContain("access_token=shorttok");
+    });
+  });
 });
