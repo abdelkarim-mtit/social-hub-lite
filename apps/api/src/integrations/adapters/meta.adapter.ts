@@ -4,6 +4,7 @@ import type {
   ConnectionRef,
   ConnectionResult,
   PlatformAdapter,
+  PublishMedia,
   PublishPayload,
   PublishResult,
 } from "../platform-adapter";
@@ -90,6 +91,25 @@ export class MetaAdapter implements PlatformAdapter {
     return pages;
   }
 
+  private async uploadUnpublishedPhoto(
+    page: MetaPage,
+    img: PublishMedia,
+    position: number,
+  ): Promise<string> {
+    const form = new FormData();
+    form.append("access_token", page.token);
+    form.append("published", "false");
+    form.append("source", new Blob([img.bytes], { type: img.mimeType }), "photo");
+    const res = await fetch(`${GRAPH}/${page.id}/photos`, { method: "POST", body: form });
+    const data = (await res.json()) as { id?: string; error?: { message?: string } };
+    if (!res.ok || !data.id) {
+      throw new Error(
+        `Image ${position}: ${data.error?.message ?? `Facebook error (HTTP ${res.status})`}`,
+      );
+    }
+    return data.id;
+  }
+
   async verify(ref: ConnectionRef): Promise<boolean> {
     try {
       const page = resolvePage(JSON.parse(ref.credentials) as MetaCreds);
@@ -127,7 +147,25 @@ export class MetaAdapter implements PlatformAdapter {
         m.mimeType.startsWith("image/"),
       );
       let res: Response;
-      if (images.length === 0) {
+      if (images.length > 1) {
+        // Upload each photo unpublished, then attach them all to a single post.
+        // Any failure throws before the post exists, so nothing goes out partially.
+        const attached: { media_fbid: string }[] = [];
+        for (const [index, img] of images.entries()) {
+          attached.push({
+            media_fbid: await this.uploadUnpublishedPhoto(page, img, index + 1),
+          });
+        }
+        res = await fetch(`${GRAPH}/${page.id}/feed`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ...(payload.text ? { message: payload.text } : {}),
+            attached_media: attached,
+            access_token: page.token,
+          }),
+        });
+      } else if (images.length === 0) {
         res = await fetch(`${GRAPH}/${page.id}/feed`, {
           method: "POST",
           headers: { "content-type": "application/json" },
