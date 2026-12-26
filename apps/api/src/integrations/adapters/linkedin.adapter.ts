@@ -21,6 +21,7 @@ interface LinkedInCreds {
 @Injectable()
 export class LinkedInAdapter implements PlatformAdapter {
   readonly key = "linkedin";
+  readonly maxImages = 0; // image shares need a multi-step upload (see TODO.md)
 
   // The user pastes an access token (appPassword). We read the member id (sub).
   async connect(input: ConnectInput): Promise<ConnectionResult> {

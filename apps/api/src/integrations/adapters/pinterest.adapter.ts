@@ -24,6 +24,7 @@ interface PinterestCreds {
 @Injectable()
 export class PinterestAdapter implements PlatformAdapter {
   readonly key = "pinterest";
+  readonly maxImages = 1;
 
   // The user pastes an access token (appPassword); handle is just a label.
   async connect(input: ConnectInput): Promise<ConnectionResult> {

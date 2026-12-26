@@ -14,7 +14,10 @@ import { CryptoService } from "../integrations/crypto.service";
 import { StorageService } from "../storage/storage.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { MediaSigningService } from "../media/media-signing.service";
-import type { PublishMedia } from "../integrations/platform-adapter";
+import {
+  describeMediaProblem,
+  type PublishMedia,
+} from "../integrations/platform-adapter";
 import type { AuthContext } from "../auth/auth.types";
 
 export const PUBLISH_QUEUE = "publish";
@@ -41,7 +44,7 @@ export class PublishingService {
   ) {}
 
   // Every target connection and media asset must belong to this client.
-  // Returns the resolved connections. Shared by createPost and updateDraft.
+  // Returns the resolved connections and assets. Shared by createPost and updateDraft.
   private async resolveTargets(
     ctx: AuthContext,
     clientId: string,
@@ -63,8 +66,9 @@ export class PublishingService {
         message: "One or more connections do not belong to this client",
       });
     }
+    let assets: { mimeType: string }[] = [];
     if (mediaIds.length > 0) {
-      const assets = await this.prisma.mediaAsset.findMany({
+      assets = await this.prisma.mediaAsset.findMany({
         where: {
           id: { in: mediaIds },
           clientAccountId: clientId,
@@ -79,7 +83,27 @@ export class PublishingService {
         });
       }
     }
-    return connections;
+    return { connections, assets };
+  }
+
+  // Refuse to publish when a network would leave some of the media out. Drafts are
+  // exempt: they can be fixed later and are checked again when published.
+  private assertMediaSupport(
+    platforms: Array<{ key: string; name: string }>,
+    media: { mimeType: string }[],
+  ) {
+    if (media.length === 0) return;
+    const problems = platforms
+      .map((p) =>
+        describeMediaProblem(p.name, this.registry.get(p.key).maxImages, media),
+      )
+      .filter((problem): problem is string => problem !== null);
+    if (problems.length > 0) {
+      throw new BadRequestException({
+        code: "MEDIA_NOT_SUPPORTED",
+        message: [...new Set(problems)].join(". "),
+      });
+    }
   }
 
   // Enforce each platform's text limit against the effective text (caption ?? body).
@@ -102,7 +126,7 @@ export class PublishingService {
   }
 
   async createPost(ctx: AuthContext, clientId: string, input: CreatePostInput) {
-    const connections = await this.resolveTargets(
+    const { connections, assets } = await this.resolveTargets(
       ctx,
       clientId,
       input.connectionIds,
@@ -131,6 +155,9 @@ export class PublishingService {
         .map((c) => [c.connectionId, c.text]),
     );
     this.assertTextLimits(connections, input.text, captionByConnection);
+    if (!input.draft) {
+      this.assertMediaSupport(connections.map((c) => c.platform), assets);
+    }
 
     const post = await this.prisma.post.create({
       data: {
@@ -193,7 +220,7 @@ export class PublishingService {
       });
     }
 
-    const connections = await this.resolveTargets(
+    const { connections } = await this.resolveTargets(
       ctx,
       clientId,
       input.connectionIds,
@@ -233,7 +260,10 @@ export class PublishingService {
   async publishNow(ctx: AuthContext, clientId: string, postId: string) {
     const post = await this.prisma.post.findFirst({
       where: { id: postId, clientAccountId: clientId, workspaceId: ctx.workspaceId },
-      include: { targets: true },
+      include: {
+        targets: { include: { connection: { include: { platform: true } } } },
+        media: { include: { media: true } },
+      },
     });
     if (!post) {
       throw new NotFoundException({
@@ -252,6 +282,10 @@ export class PublishingService {
         message: "Nothing to publish in this post",
       });
     }
+    this.assertMediaSupport(
+      targets.map((t) => t.connection.platform),
+      post.media.map((m) => m.media),
+    );
     for (const t of targets) {
       await this.queue.remove(t.id).catch(() => undefined);
       await this.prisma.postTarget.update({
@@ -364,6 +398,9 @@ export class PublishingService {
       const credentials = this.crypto.decrypt(conn.encryptedCredentials);
       const text = target.caption ?? target.post.body ?? "";
       const media = await this.loadPostMedia(target.postId);
+      // Last line of defence, e.g. for posts scheduled before this check existed.
+      const problem = describeMediaProblem(conn.platform.name, adapter.maxImages, media);
+      if (problem) throw new Error(problem);
       result = await adapter.publish(
         { externalId: conn.externalId, credentials },
         { text, media },
@@ -493,7 +530,10 @@ export class PublishingService {
     const publicBase = (process.env.PUBLIC_MEDIA_BASE_URL ?? "").replace(/\/+$/, "");
     const media: PublishMedia[] = [];
     for (const row of rows) {
-      if (row.media.deletedAt) continue;
+      // Publishing without it would silently change the post.
+      if (row.media.deletedAt) {
+        throw new Error(`Attached media was deleted: ${row.media.fileName}`);
+      }
       const bytes = await this.storage.read(row.media.storageKey);
       let url: string | undefined;
       if (publicBase) {

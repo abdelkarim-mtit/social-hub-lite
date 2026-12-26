@@ -20,6 +20,7 @@ import type {
 @Injectable()
 export class BlueskyAdapter implements PlatformAdapter {
   readonly key = "bluesky";
+  readonly maxImages = 4;
   private readonly service = "https://bsky.social";
   private readonly logger = new Logger("BlueskyAdapter");
 

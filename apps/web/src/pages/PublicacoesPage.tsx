@@ -244,6 +244,11 @@ export function PublicacoesPage() {
     captionsWithinLimit &&
     selected.length > 0;
 
+  // Networks that would leave images out. Publishing is blocked; drafts are not.
+  const mediaBlockers = connections.filter(
+    (c) => selected.includes(c.id) && mediaIds.length > c.maxImages,
+  );
+
   const posts = postsQuery.data ?? [];
 
   return (
@@ -412,6 +417,27 @@ export function PublicacoesPage() {
               </div>
             )}
 
+            {mediaBlockers.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text"
+              >
+                <ul>
+                  {mediaBlockers.map((c) => (
+                    <li key={c.id}>
+                      {c.maxImages === 0
+                        ? t("posts.mediaUnsupported", { network: c.platformName })
+                        : t("posts.mediaLimit", {
+                            network: c.platformName,
+                            max: c.maxImages,
+                          })}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-text-muted">{t("posts.mediaFix")}</p>
+              </div>
+            )}
+
             {showPicker &&
               (images.length === 0 ? (
                 <p className="text-xs text-text-muted">
@@ -498,7 +524,7 @@ export function PublicacoesPage() {
                 </Button>
                 <Button
                   size="sm"
-                  disabled={!canPublish}
+                  disabled={!canPublish || mediaBlockers.length > 0}
                   loading={publishMutation.isPending}
                   onClick={() => {
                     setError(null);

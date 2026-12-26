@@ -33,11 +33,13 @@ state: [`PLAN.md`](./PLAN.md).
   **Missing:** LinkedIn (refresh tokens only for approved Marketing Developer Platform
   partners) and Pinterest (needs the OAuth code flow + app credentials). Those, and Instagram
   accounts linked to a Page (~60 days), are flagged for reconnection when the token expires.
-- [ ] **Instagram — account selection.** A token that reaches several Business accounts uses the
-  first one, even when an account ID is typed. Same risk the Facebook Page selection fixed.
+- [x] **Instagram — account selection.** DONE: asks which account to use when the token reaches
+  several; a typed account ID or @username is honoured.
 - [ ] **Hashnode — publication selection.** Uses the first publication of the account.
-- [ ] **Media dropped silently.** The post is reported as published although LinkedIn sends no
-  media, Instagram and Pinterest send only the first image, and Facebook skips videos.
+- [x] **Media dropped silently.** DONE: each adapter declares `maxImages`; publishing is refused
+  (composer, API and worker) when a network would leave media out.
+- [ ] **Send all media.** LinkedIn images, Instagram carousel, Telegram albums and videos on every
+  network are blocked today because the adapters don't send them yet.
 
 ## Product / infra
 

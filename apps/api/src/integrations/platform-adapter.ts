@@ -170,6 +170,10 @@ export interface OAuthProvider {
 
 export interface PlatformAdapter {
   readonly key: string;
+  // How many images publish() really sends today. This is about our adapter, not
+  // the platform: `capabilities` in the catalog describes what the network supports.
+  // Posts beyond it are refused, never published with media missing.
+  readonly maxImages: number;
   connect(input: ConnectInput): Promise<ConnectionResult>;
   verify(ref: ConnectionRef): Promise<boolean>;
   publish(ref: ConnectionRef, payload: PublishPayload): Promise<PublishResult>;
@@ -196,6 +200,22 @@ export interface PlatformAdapter {
     ref: ConnectionRef,
     article: ArticlePayload,
   ): Promise<ArticleResult>;
+}
+
+// Why this adapter can't send all of the media, or null when it can. No adapter
+// sends videos yet.
+export function describeMediaProblem(
+  platformName: string,
+  maxImages: number,
+  media: { mimeType: string }[],
+): string | null {
+  if (media.some((m) => !m.mimeType.startsWith("image/"))) {
+    return `${platformName}: publishing videos is not supported yet`;
+  }
+  if (media.length <= maxImages) return null;
+  return maxImages === 0
+    ? `${platformName}: publishing images is not supported yet`
+    : `${platformName}: at most ${maxImages} image(s) per post, got ${media.length}`;
 }
 
 // DI token for the array of registered adapters.

@@ -24,6 +24,7 @@ interface DevToCreds {
 @Injectable()
 export class DevToAdapter implements PlatformAdapter {
   readonly key = "dev_to";
+  readonly maxImages = 0;
 
   private creds(ref: ConnectionRef): DevToCreds {
     return JSON.parse(ref.credentials) as DevToCreds;

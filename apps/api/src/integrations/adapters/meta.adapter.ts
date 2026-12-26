@@ -35,6 +35,7 @@ function resolvePage(creds: MetaCreds): MetaPage | null {
 @Injectable()
 export class MetaAdapter implements PlatformAdapter {
   readonly key = "meta_facebook";
+  readonly maxImages = 10;
 
   async connect(input: ConnectInput): Promise<ConnectionResult> {
     const accessToken = await toLongLivedToken(input.appPassword.trim());

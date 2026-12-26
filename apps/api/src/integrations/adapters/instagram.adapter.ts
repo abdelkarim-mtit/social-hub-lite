@@ -44,6 +44,7 @@ const baseFor = (api: InstagramCreds["api"]): string =>
 @Injectable()
 export class InstagramAdapter implements PlatformAdapter {
   readonly key = "meta_instagram";
+  readonly maxImages = 1;
 
   // The user pastes an access token. We try the Business (Page) path first, then
   // the Instagram-Login (Creator) path, then the handle as an explicit IG id.

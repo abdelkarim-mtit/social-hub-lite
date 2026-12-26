@@ -54,6 +54,7 @@ interface MastodonCreds {
 @Injectable()
 export class MastodonAdapter implements PlatformAdapter {
   readonly key: string = "mastodon";
+  readonly maxImages = 4;
 
   private normalizeInstance(input: string): string {
     let url = input.trim().replace(/\/+$/, "");

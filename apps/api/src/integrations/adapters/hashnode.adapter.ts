@@ -23,6 +23,7 @@ interface HashnodeCreds {
 @Injectable()
 export class HashnodeAdapter implements PlatformAdapter {
   readonly key = "hashnode";
+  readonly maxImages = 0;
 
   private creds(ref: ConnectionRef): HashnodeCreds {
     return JSON.parse(ref.credentials) as HashnodeCreds;

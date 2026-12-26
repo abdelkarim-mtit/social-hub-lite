@@ -354,6 +354,9 @@ export class ConnectionsService {
       avatarUrl: c.avatarUrl,
       status: c.status,
       maxTextLength: caps?.maxTextLength ?? DEFAULT_MAX_TEXT_LENGTH,
+      maxImages: this.registry.has(c.platform.key)
+        ? this.registry.get(c.platform.key).maxImages
+        : 0,
       lastVerifiedAt: c.lastVerifiedAt,
       createdAt: c.createdAt,
     };

@@ -17,6 +17,7 @@ import type {
 // Captures the last payload so tests can assert media was passed through.
 const fakeBluesky = {
   key: "bluesky",
+  maxImages: 1,
   lastPublish: undefined as PublishPayload | undefined,
   async connect() {
     return { externalId: "did:fake", credentials: JSON.stringify({ fake: true }) };
@@ -404,5 +405,91 @@ describe("Publishing (e2e, fake adapter)", () => {
     const second = await prisma.postTarget.findUniqueOrThrow({ where: { id: targetId } });
     expect(second.status).toBe(PostTargetStatus.PUBLISHED);
     expect(second.publishedAt?.getTime()).toBe(first.publishedAt?.getTime());
+  });
+
+  describe("media the network can't send", () => {
+    const ctx = () => ({
+      userId,
+      email: "p@teste.dev",
+      workspaceId,
+      role: "OWNER" as const,
+      clientAccountIds: [],
+      isAdmin: true,
+    });
+    const makeAsset = async (mimeType: string, deletedAt: Date | null = null) => {
+      const key = `${clientId}/${Math.random().toString(36).slice(2)}`;
+      await app.get(StorageService).save(key, Buffer.from("x"));
+      const asset = await prisma.mediaAsset.create({
+        data: {
+          workspaceId,
+          clientAccountId: clientId,
+          type: mimeType.startsWith("video/") ? "VIDEO" : "IMAGE",
+          storageKey: key,
+          fileName: "file",
+          mimeType,
+          sizeBytes: 1,
+          deletedAt,
+        },
+      });
+      return asset.id;
+    };
+    const post = (mediaIds: string[], draft: boolean) =>
+      publishing.createPost(ctx(), clientId, {
+        connectionIds: [connectionId],
+        text: "with media",
+        mediaIds,
+        draft,
+      });
+
+    it("refuses to publish more images than the network receives", async () => {
+      const ids = [await makeAsset("image/png"), await makeAsset("image/png")];
+      const before = await prisma.post.count({ where: { clientAccountId: clientId } });
+      await expect(post(ids, false)).rejects.toMatchObject({
+        response: { code: "MEDIA_NOT_SUPPORTED" },
+      });
+      expect(await prisma.post.count({ where: { clientAccountId: clientId } })).toBe(before);
+    });
+
+    it("refuses videos", async () => {
+      await expect(post([await makeAsset("video/mp4")], false)).rejects.toMatchObject({
+        response: { code: "MEDIA_NOT_SUPPORTED" },
+      });
+    });
+
+    it("keeps such a post as a draft but refuses to publish the draft", async () => {
+      const ids = [await makeAsset("image/png"), await makeAsset("image/png")];
+      const draft = await post(ids, true);
+      await expect(
+        publishing.publishNow(ctx(), clientId, draft.id),
+      ).rejects.toMatchObject({ response: { code: "MEDIA_NOT_SUPPORTED" } });
+      const after = await publishing.getPost(ctx(), clientId, draft.id);
+      expect(after.status).toBe("DRAFT");
+    });
+
+    const processWith = async (mediaIds: string[]) => {
+      const { postId, targetId } = await makeTarget("queued earlier");
+      await prisma.postMedia.createMany({
+        data: mediaIds.map((mediaId, order) => ({ postId, mediaId, order })),
+      });
+      fakeBluesky.lastPublish = undefined;
+      await publishing.processTarget(targetId);
+      expect(fakeBluesky.lastPublish).toBeUndefined(); // never reached the network
+      return prisma.postTarget.findUniqueOrThrow({ where: { id: targetId } });
+    };
+
+    it("fails an already queued target instead of dropping images", async () => {
+      const target = await processWith([
+        await makeAsset("image/png"),
+        await makeAsset("image/png"),
+      ]);
+      expect(target.status).toBe(PostTargetStatus.FAILED);
+      expect(target.error).toContain("at most 1 image");
+    });
+
+    it("fails a target whose image was deleted after queueing", async () => {
+      const target = await processWith([await makeAsset("image/png", new Date())]);
+      expect(target.status).toBe(PostTargetStatus.FAILED);
+      expect(target.error).toContain("deleted");
+    });
   });
 });
