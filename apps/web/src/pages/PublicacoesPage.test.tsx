@@ -21,6 +21,7 @@ const connection = {
   avatarUrl: null,
   status: "CONNECTED",
   maxTextLength: 500,
+  maxImages: 1,
   createdAt: "",
 };
 const draftPost = {
@@ -45,13 +46,23 @@ const draftPost = {
   ],
 };
 
+const library = ["one", "two"].map((id) => ({
+  id,
+  type: "IMAGE",
+  url: `/api/${id}`,
+  fileName: `${id}.png`,
+}));
+
+vi.mock("@/components/AuthImage", () => ({
+  AuthImage: ({ alt }: { alt: string }) => <span>{alt}</span>,
+}));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   apiFetch: vi.fn(
     async (path: string, opts?: { method?: string; body?: { text?: string } }) => {
       if (path === "/clients") return [client];
       if (path.endsWith("/connections")) return [connection];
-      if (path.endsWith("/media")) return [];
+      if (path.endsWith("/media")) return library;
       if (path.includes("/posts")) {
         if (opts?.method === "POST") {
           return {
@@ -138,6 +149,22 @@ describe("PublicacoesPage composer", () => {
         }),
       ),
     );
+  });
+
+  it("blocks publishing, but not drafts, when a network would drop images", async () => {
+    renderComposer();
+    const textarea = await screen.findByPlaceholderText("What do you want to publish?");
+    fireEvent.change(textarea, { target: { value: "album" } });
+    fireEvent.click(screen.getByRole("button", { name: "Attach image" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "one.png" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "two.png" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Bluesky: maximum images per post: 1.");
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
   });
 
   it("saves a draft", async () => {

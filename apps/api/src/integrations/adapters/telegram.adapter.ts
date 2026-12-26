@@ -19,6 +19,7 @@ interface TelegramCreds {
 @Injectable()
 export class TelegramAdapter implements PlatformAdapter {
   readonly key = "telegram";
+  readonly maxImages = 1;
   private base(token: string): string {
     return `https://api.telegram.org/bot${token}`;
   }

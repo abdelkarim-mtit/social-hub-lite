@@ -1,12 +1,16 @@
 import { Injectable } from "@nestjs/common";
+import { toLongLivedToken } from "../meta-token";
 import type {
   ConnectInput,
+  ConnectionDestination,
   ConnectionRef,
   ConnectionResult,
   PlatformAdapter,
   PublishPayload,
   PublishResult,
+  ReverifyResult,
 } from "../platform-adapter";
+import { selectDestination } from "../platform-adapter";
 
 // Two publishing paths, chosen per account:
 //  - "facebook": Business account linked to a Facebook Page (graph.facebook.com).
@@ -19,6 +23,15 @@ interface InstagramCreds {
   accessToken: string;
   username?: string;
   api?: "facebook" | "instagram"; // defaults to facebook for older connections
+  refreshedAt?: number; // epoch ms of the last token renewal (Instagram Login only)
+}
+
+// Instagram Login tokens last 60 days and can be renewed once 24h old. Renewing
+// weekly leaves plenty of retries before one expires.
+const REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface LinkedAccount extends ConnectionDestination {
+  username?: string;
 }
 
 const baseFor = (api: InstagramCreds["api"]): string =>
@@ -31,32 +44,38 @@ const baseFor = (api: InstagramCreds["api"]): string =>
 @Injectable()
 export class InstagramAdapter implements PlatformAdapter {
   readonly key = "meta_instagram";
+  readonly maxImages = 1;
 
   // The user pastes an access token. We try the Business (Page) path first, then
   // the Instagram-Login (Creator) path, then the handle as an explicit IG id.
   async connect(input: ConnectInput): Promise<ConnectionResult> {
-    const accessToken = input.appPassword.trim();
+    const pastedToken = input.appPassword.trim();
+    let accessToken = await toLongLivedToken(pastedToken);
 
     let ig: { id: string; username?: string } | undefined;
     let api: "facebook" | "instagram" = "facebook";
 
-    // 1) Business account linked to a Facebook Page.
-    const pagesRes = await fetch(
-      `${GRAPH}/me/accounts?fields=instagram_business_account{id,username}&access_token=${accessToken}`,
-    );
-    if (pagesRes.ok) {
-      const pagesData = (await pagesRes.json()) as {
-        data?: { instagram_business_account?: { id: string; username?: string } }[];
-      };
-      ig = (pagesData.data ?? [])
-        .map((p) => p.instagram_business_account)
-        .find((a): a is { id: string; username?: string } => Boolean(a?.id));
+    // 1) Business accounts linked to the Facebook Pages this token manages.
+    const accounts = await this.listLinkedAccounts(accessToken);
+    const typed = input.handle.trim().replace(/^@/, "");
+    if (accounts.length > 0) {
+      const named = accounts.find(
+        (a) => a.id === typed || a.username?.toLowerCase() === typed.toLowerCase(),
+      );
+      if (input.destinationId) {
+        ig = selectDestination(accounts, input.destinationId);
+      } else if (named) {
+        ig = named;
+      } else if (!/^\d+$/.test(typed)) {
+        ig = selectDestination(accounts);
+      }
+      // Otherwise an explicit id outside the list: step 3 looks up exactly that one.
     }
 
     // 2) Creator/Business via Instagram Login (no Page) — graph.instagram.com.
-    if (!ig) {
+    if (!ig && accounts.length === 0) {
       const res = await fetch(
-        `${IG_GRAPH}/me?fields=user_id,username&access_token=${accessToken}`,
+        `${IG_GRAPH}/me?fields=user_id,username&access_token=${pastedToken}`,
       );
       if (res.ok) {
         const me = (await res.json()) as { user_id?: string; id?: string; username?: string };
@@ -64,13 +83,14 @@ export class InstagramAdapter implements PlatformAdapter {
         if (id) {
           ig = { id, username: me.username };
           api = "instagram";
+          accessToken = pastedToken;
         }
       }
     }
 
     // 3) Fallback: the handle is an explicit IG user id (Business/Page path).
     if (!ig) {
-      const id = input.handle.trim();
+      const id = typed;
       if (id) {
         const res = await fetch(
           `${GRAPH}/${id}?fields=id,username&access_token=${accessToken}`,
@@ -98,8 +118,41 @@ export class InstagramAdapter implements PlatformAdapter {
         accessToken,
         username: ig.username,
         api,
+        ...(api === "instagram" ? { refreshedAt: Date.now() } : {}),
       } satisfies InstagramCreds),
     };
+  }
+
+  private async listLinkedAccounts(accessToken: string): Promise<LinkedAccount[]> {
+    const accounts: LinkedAccount[] = [];
+    let isFirst = true;
+    let url: string | undefined =
+      `${GRAPH}/me/accounts?fields=instagram_business_account{id,username}&limit=100&access_token=${accessToken}`;
+    while (url) {
+      const res: Response = await fetch(url);
+      if (!res.ok) {
+        // Not a Facebook token: the caller tries the other paths. A failure midway
+        // is different, since a partial list could hide the right account.
+        if (isFirst) return [];
+        throw new Error(`Could not list the Instagram accounts (HTTP ${res.status})`);
+      }
+      const body = (await res.json()) as {
+        data?: { instagram_business_account?: { id: string; username?: string } }[];
+        paging?: { next?: string };
+      };
+      for (const { instagram_business_account: account } of body.data ?? []) {
+        if (account?.id) {
+          accounts.push({
+            id: account.id,
+            username: account.username,
+            name: account.username ? `@${account.username}` : account.id,
+          });
+        }
+      }
+      isFirst = false;
+      url = body.paging?.next;
+    }
+    return accounts;
   }
 
   async verify(ref: ConnectionRef): Promise<boolean> {
@@ -112,6 +165,37 @@ export class InstagramAdapter implements PlatformAdapter {
     } catch {
       return false;
     }
+  }
+
+  // Health check that also renews Instagram Login tokens, so they don't expire
+  // while the connection is in use. The Page path has no renewal endpoint.
+  async reverify(ref: ConnectionRef): Promise<ReverifyResult> {
+    if (!(await this.verify(ref))) return { ok: false, credentials: null };
+    const creds = JSON.parse(ref.credentials) as InstagramCreds;
+    const due = Date.now() - (creds.refreshedAt ?? 0) >= REFRESH_AFTER_MS;
+    if (creds.api !== "instagram" || !due) return { ok: true, credentials: null };
+
+    try {
+      const query = new URLSearchParams({
+        grant_type: "ig_refresh_token",
+        access_token: creds.accessToken,
+      });
+      const res = await fetch(`https://graph.instagram.com/refresh_access_token?${query}`);
+      const data = (await res.json()) as { access_token?: string };
+      if (res.ok && data.access_token) {
+        return {
+          ok: true,
+          credentials: JSON.stringify({
+            ...creds,
+            accessToken: data.access_token,
+            refreshedAt: Date.now(),
+          } satisfies InstagramCreds),
+        };
+      }
+    } catch {
+      // The current token was just verified; the next check tries again.
+    }
+    return { ok: true, credentials: null };
   }
 
   async publish(

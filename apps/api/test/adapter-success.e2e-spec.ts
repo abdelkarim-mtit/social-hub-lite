@@ -6,7 +6,7 @@ import { LinkedInAdapter } from "../src/integrations/adapters/linkedin.adapter";
 import { PixelfedAdapter } from "../src/integrations/adapters/pixelfed.adapter";
 
 const refOf = (creds: object) => ({ externalId: "x", credentials: JSON.stringify(creds) });
-const ok = (body: object) => new Response(JSON.stringify(body), { status: 200 });
+const ok = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
 const img = { bytes: Buffer.from("x"), mimeType: "image/png" };
 
 describe("Adapter success + media paths", () => {
@@ -103,6 +103,37 @@ describe("Adapter success + media paths", () => {
       const out = await meta.publish(ref, { text: "foto", media: [img] });
       expect(out.status).toBe("PUBLISHED");
       expect(String(spy.mock.calls[0]?.[0])).toContain("/p1/photos");
+    });
+
+    it("publishes several photos as a single post", async () => {
+      const spy = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(ok({ id: "ph1" }))
+        .mockResolvedValueOnce(ok({ id: "ph2" }))
+        .mockResolvedValueOnce(ok({ id: "ph3" }))
+        .mockResolvedValueOnce(ok({ id: "p1_7" }));
+      const out = await meta.publish(ref, { text: "album", media: [img, img, img] });
+      expect(out).toEqual({ status: "PUBLISHED", externalId: "p1_7" });
+
+      // Photos are uploaded unpublished, so they don't appear as separate posts.
+      const upload = spy.mock.calls[0]?.[1]?.body as FormData;
+      expect(upload.get("published")).toBe("false");
+      expect(String(spy.mock.calls[3]?.[0])).toContain("/p1/feed");
+      expect(JSON.parse(String(spy.mock.calls[3]?.[1]?.body))).toMatchObject({
+        message: "album",
+        attached_media: [{ media_fbid: "ph1" }, { media_fbid: "ph2" }, { media_fbid: "ph3" }],
+      });
+    });
+
+    it("creates no post when one of the photos fails", async () => {
+      const spy = jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(ok({ id: "ph1" }))
+        .mockResolvedValueOnce(ok({ error: { message: "bad image" } }, 400));
+      const out = await meta.publish(ref, { text: "album", media: [img, img] });
+      expect(out.status).toBe("FAILED");
+      expect(out.error).toBe("Image 2: bad image");
+      expect(spy.mock.calls.some(([url]) => String(url).includes("/feed"))).toBe(false);
     });
   });
 

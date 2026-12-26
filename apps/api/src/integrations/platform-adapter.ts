@@ -4,6 +4,45 @@
 export interface ConnectInput {
   handle: string;
   appPassword: string;
+  // Which destination to publish to, when the credential reaches several.
+  destinationId?: string;
+}
+
+// A place inside the account that receives the posts (e.g. a Facebook Page).
+export interface ConnectionDestination {
+  id: string;
+  name: string;
+}
+
+// Thrown by connect() when the credential reaches several destinations and none
+// was chosen. Guessing could publish one client's content on another's profile.
+export class DestinationRequiredError extends Error {
+  constructor(readonly destinations: ConnectionDestination[]) {
+    super("Choose where to publish");
+  }
+}
+
+// Resolve the chosen destination. A single one needs no choice; several do.
+export function selectDestination<T extends ConnectionDestination>(
+  available: T[],
+  destinationId?: string,
+): T {
+  if (destinationId) {
+    const chosen = available.find((d) => d.id === destinationId);
+    if (!chosen) {
+      throw new Error("The chosen destination is not available for this credential");
+    }
+    return chosen;
+  }
+  const [only, ...others] = available;
+  if (!only) throw new Error("No destination available for this credential");
+  if (others.length > 0) {
+    // Copy id/name only: the source objects may carry secrets (Page tokens).
+    throw new DestinationRequiredError(
+      available.map(({ id, name }) => ({ id, name })),
+    );
+  }
+  return only;
 }
 
 export interface ConnectionResult {
@@ -131,6 +170,10 @@ export interface OAuthProvider {
 
 export interface PlatformAdapter {
   readonly key: string;
+  // How many images publish() really sends today. This is about our adapter, not
+  // the platform: `capabilities` in the catalog describes what the network supports.
+  // Posts beyond it are refused, never published with media missing.
+  readonly maxImages: number;
   connect(input: ConnectInput): Promise<ConnectionResult>;
   verify(ref: ConnectionRef): Promise<boolean>;
   publish(ref: ConnectionRef, payload: PublishPayload): Promise<PublishResult>;
@@ -157,6 +200,22 @@ export interface PlatformAdapter {
     ref: ConnectionRef,
     article: ArticlePayload,
   ): Promise<ArticleResult>;
+}
+
+// Why this adapter can't send all of the media, or null when it can. No adapter
+// sends videos yet.
+export function describeMediaProblem(
+  platformName: string,
+  maxImages: number,
+  media: { mimeType: string }[],
+): string | null {
+  if (media.some((m) => !m.mimeType.startsWith("image/"))) {
+    return `${platformName}: publishing videos is not supported yet`;
+  }
+  if (media.length <= maxImages) return null;
+  return maxImages === 0
+    ? `${platformName}: publishing images is not supported yet`
+    : `${platformName}: at most ${maxImages} image(s) per post, got ${media.length}`;
 }
 
 // DI token for the array of registered adapters.

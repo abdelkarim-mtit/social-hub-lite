@@ -70,6 +70,7 @@ export interface Connection {
   avatarUrl: string | null;
   status: ConnectionStatus;
   maxTextLength: number;
+  maxImages: number;
   createdAt: string;
 }
 

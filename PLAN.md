@@ -176,8 +176,8 @@ for a token) → encrypted connection. Generic infra, then providers.
   endpoints `oauth/:platform/start` (authenticated) and `oauth/callback` (public, redirects),
   `oauth`/`configured` flags in the catalog, UI that redirects + return banner. **Verified:** 53 tests (state round-trip, gating without credentials → OAUTH_NOT_CONFIGURED).
 - [x] 6.2 **Meta (Facebook):** `MetaAdapter` with authorize (dialog) + exchange (Graph API) + `/me`. **Verified:** tests with mocked fetch (authorization URL, code exchange, isConfigured). **To enable:** `META_APP_ID`/`META_APP_SECRET` in `.env` + register the redirect URI in the Meta app.
-- [x] 6.3 **Publishing to Facebook (Pages):** on connect it fetches `/me/accounts` (Pages + Page tokens); publish via `/{page}/feed` (text) or `/{page}/photos` (image). **Verified:** tests with mocked fetch. Page selection (when there are several) and IG Business → [`TODO.md`](./TODO.md).
-- [x] 6.4 **LinkedIn** (OAuth + text publishing via `ugcPosts`) and **Pinterest** (OAuth/connection; creating a Pin needs board+image → TODO). **Verified:** authorize/exchange/publish tests (mocked fetch). **7 networks implemented.**
+- [x] 6.3 **Publishing to Facebook (Pages):** on connect it fetches `/me/accounts` (Pages + Page tokens); publish via `/{page}/feed` (text) or `/{page}/photos` (image). **Verified:** tests with mocked fetch. Page selection when the token manages several, and multi-image posts: done.
+- [x] 6.4 **LinkedIn** (OAuth + text publishing via `ugcPosts`) and **Pinterest** (Pins on the board chosen when connecting). **Verified:** authorize/exchange/publish tests (mocked fetch). **7 networks implemented.**
 - **Facebook Groups:** ⚠️ not possible via API (Meta discontinued it) — see [`TODO.md`](./TODO.md).
 - **Note:** for production, the callback needs **public HTTPS**; in dev, `http://localhost`.
 
