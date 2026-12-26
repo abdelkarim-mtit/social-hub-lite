@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { toLongLivedToken } from "../meta-token";
 import type {
   ConnectInput,
+  ConnectionDestination,
   ConnectionRef,
   ConnectionResult,
   PlatformAdapter,
@@ -9,6 +10,7 @@ import type {
   PublishResult,
   ReverifyResult,
 } from "../platform-adapter";
+import { selectDestination } from "../platform-adapter";
 
 // Two publishing paths, chosen per account:
 //  - "facebook": Business account linked to a Facebook Page (graph.facebook.com).
@@ -27,6 +29,10 @@ interface InstagramCreds {
 // Instagram Login tokens last 60 days and can be renewed once 24h old. Renewing
 // weekly leaves plenty of retries before one expires.
 const REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface LinkedAccount extends ConnectionDestination {
+  username?: string;
+}
 
 const baseFor = (api: InstagramCreds["api"]): string =>
   api === "instagram" ? IG_GRAPH : GRAPH;
@@ -48,21 +54,25 @@ export class InstagramAdapter implements PlatformAdapter {
     let ig: { id: string; username?: string } | undefined;
     let api: "facebook" | "instagram" = "facebook";
 
-    // 1) Business account linked to a Facebook Page.
-    const pagesRes = await fetch(
-      `${GRAPH}/me/accounts?fields=instagram_business_account{id,username}&access_token=${accessToken}`,
-    );
-    if (pagesRes.ok) {
-      const pagesData = (await pagesRes.json()) as {
-        data?: { instagram_business_account?: { id: string; username?: string } }[];
-      };
-      ig = (pagesData.data ?? [])
-        .map((p) => p.instagram_business_account)
-        .find((a): a is { id: string; username?: string } => Boolean(a?.id));
+    // 1) Business accounts linked to the Facebook Pages this token manages.
+    const accounts = await this.listLinkedAccounts(accessToken);
+    const typed = input.handle.trim().replace(/^@/, "");
+    if (accounts.length > 0) {
+      const named = accounts.find(
+        (a) => a.id === typed || a.username?.toLowerCase() === typed.toLowerCase(),
+      );
+      if (input.destinationId) {
+        ig = selectDestination(accounts, input.destinationId);
+      } else if (named) {
+        ig = named;
+      } else if (!/^\d+$/.test(typed)) {
+        ig = selectDestination(accounts);
+      }
+      // Otherwise an explicit id outside the list: step 3 looks up exactly that one.
     }
 
     // 2) Creator/Business via Instagram Login (no Page) — graph.instagram.com.
-    if (!ig) {
+    if (!ig && accounts.length === 0) {
       const res = await fetch(
         `${IG_GRAPH}/me?fields=user_id,username&access_token=${pastedToken}`,
       );
@@ -79,7 +89,7 @@ export class InstagramAdapter implements PlatformAdapter {
 
     // 3) Fallback: the handle is an explicit IG user id (Business/Page path).
     if (!ig) {
-      const id = input.handle.trim();
+      const id = typed;
       if (id) {
         const res = await fetch(
           `${GRAPH}/${id}?fields=id,username&access_token=${accessToken}`,
@@ -110,6 +120,38 @@ export class InstagramAdapter implements PlatformAdapter {
         ...(api === "instagram" ? { refreshedAt: Date.now() } : {}),
       } satisfies InstagramCreds),
     };
+  }
+
+  private async listLinkedAccounts(accessToken: string): Promise<LinkedAccount[]> {
+    const accounts: LinkedAccount[] = [];
+    let isFirst = true;
+    let url: string | undefined =
+      `${GRAPH}/me/accounts?fields=instagram_business_account{id,username}&limit=100&access_token=${accessToken}`;
+    while (url) {
+      const res: Response = await fetch(url);
+      if (!res.ok) {
+        // Not a Facebook token: the caller tries the other paths. A failure midway
+        // is different, since a partial list could hide the right account.
+        if (isFirst) return [];
+        throw new Error(`Could not list the Instagram accounts (HTTP ${res.status})`);
+      }
+      const body = (await res.json()) as {
+        data?: { instagram_business_account?: { id: string; username?: string } }[];
+        paging?: { next?: string };
+      };
+      for (const { instagram_business_account: account } of body.data ?? []) {
+        if (account?.id) {
+          accounts.push({
+            id: account.id,
+            username: account.username,
+            name: account.username ? `@${account.username}` : account.id,
+          });
+        }
+      }
+      isFirst = false;
+      url = body.paging?.next;
+    }
+    return accounts;
   }
 
   async verify(ref: ConnectionRef): Promise<boolean> {

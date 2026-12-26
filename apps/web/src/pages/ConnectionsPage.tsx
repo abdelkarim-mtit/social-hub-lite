@@ -111,7 +111,7 @@ const CONNECT_UI: Record<
         <strong>instagram_content_publish</strong>. Works with a{" "}
         <strong>Business</strong> account linked to a Page <em>or</em> a{" "}
         <strong>Creator</strong> account via Instagram Login (no Page). We detect
-        the account from the token. Publishing an image requires a reachable{" "}
+        the account from the token; if it reaches several, you choose which one. Publishing an image requires a reachable{" "}
         <code>PUBLIC_MEDIA_BASE_URL</code>. (A personal account must be switched to
         Creator — free — first.)
       </>

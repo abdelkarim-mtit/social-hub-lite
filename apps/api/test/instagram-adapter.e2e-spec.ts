@@ -29,6 +29,59 @@ describe("Instagram adapter", () => {
     expect(JSON.parse(res.credentials).accessToken).toBe("tok");
   });
 
+  describe("with several linked accounts", () => {
+    const mockAccounts = () =>
+      jest
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              data: [
+                { instagram_business_account: { id: "101", username: "client_a" } },
+                {}, // a Page with no linked Instagram account
+              ],
+              paging: { next: "https://graph.facebook.com/next" },
+            }),
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              data: [{ instagram_business_account: { id: "102", username: "client_b" } }],
+            }),
+          ),
+        );
+    const connect = (handle: string, destinationId?: string) =>
+      instagram.connect({ handle, appPassword: "tok", destinationId });
+
+    it("asks which account to use", async () => {
+      mockAccounts();
+      await expect(connect("whatever")).rejects.toMatchObject({
+        destinations: [
+          { id: "101", name: "@client_a" },
+          { id: "102", name: "@client_b" },
+        ],
+      });
+    });
+
+    it("uses the chosen account", async () => {
+      mockAccounts();
+      const res = await connect("whatever", "102");
+      expect(res.externalId).toBe("102");
+      expect(JSON.parse(res.credentials).igUserId).toBe("102");
+    });
+
+    it.each(["102", "@Client_B"])("honours the account typed as %s", async (typed) => {
+      mockAccounts();
+      expect((await connect(typed)).externalId).toBe("102");
+    });
+
+    it("never swaps an unknown typed id for another account", async () => {
+      mockAccounts().mockResolvedValueOnce(new Response("{}", { status: 400 }));
+      await expect(connect("999")).rejects.toThrow("Could not resolve");
+    });
+  });
+
   it("connects a Creator account via Instagram Login (no Page)", async () => {
     jest
       .spyOn(globalThis, "fetch")

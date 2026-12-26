@@ -69,13 +69,14 @@ export class MetaAdapter implements PlatformAdapter {
   // token is not a User token.
   private async listPages(accessToken: string): Promise<MetaPage[]> {
     const pages: MetaPage[] = [];
+    let isFirst = true;
     let url: string | undefined =
       `${GRAPH}/me/accounts?fields=id,name,access_token&limit=100&access_token=${accessToken}`;
     while (url) {
       const res: Response = await fetch(url);
       if (!res.ok) {
         // A partial list could hide the right Page, so only the first call may fail.
-        if (pages.length > 0) {
+        if (!isFirst) {
           throw new Error(`Could not list the Facebook Pages (HTTP ${res.status})`);
         }
         return [];
@@ -87,6 +88,7 @@ export class MetaAdapter implements PlatformAdapter {
       for (const p of body.data ?? []) {
         pages.push({ id: p.id, name: p.name, token: p.access_token });
       }
+      isFirst = false;
       url = body.paging?.next;
     }
     return pages;
